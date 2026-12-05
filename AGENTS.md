@@ -8,11 +8,15 @@
 MathFSG/
 ├── README.md             # 项目总览与入口
 ├── AGENTS.md             # 本指引
+├── LICENSE               # 根目录许可证
+├── .editorconfig         # 全局编辑器配置
+├── .gitignore            # 全局忽略规则
 ├── 理论工作/             # 数学理论、元规则与规范
 │   └── 通用数学元根基.md
-└── 形式化工作/           # 原有代码、示例、配置与说明
+└── 形式化工作/           # 代码、示例、测试与说明
     ├── asm/
     ├── lang/
+    ├── tests/
     ├── demo.py
     ├── 草稿
     └── README.md

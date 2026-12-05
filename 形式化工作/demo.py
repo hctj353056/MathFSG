@@ -38,6 +38,6 @@ if __name__ == "__main__":
     mfsg.info()
 
     print("=" * 60)
-    print("运行模型检查...")
+    print("运行静态检查...")
     print("=" * 60)
     mfsg.report_vulnerabilities()

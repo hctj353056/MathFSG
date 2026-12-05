@@ -1,12 +1,9 @@
-"""
-MathFSG 形式系统语言 - 解析器
-"""
+"""MathFSG 形式系统语言的词法与语法解析。"""
 
 import re
 
 
 class TokenType:
-    """Token类型"""
     DEFINED = '定义'
     TYPE = '类型'
     ASSERT = '断言'
@@ -19,7 +16,12 @@ class TokenType:
     QUOTE = "'"
     COLON = ':'
     SEMICOLON = ';'
+    COMMA = '逗号'
     EQUAL = '='
+    LT = '<'
+    GT = '>'
+    LE = '≤'
+    GE = '≥'
     PLUS = '+'
     MINUS = '-'
     STAR = '*'
@@ -33,37 +35,33 @@ class TokenType:
 
 
 class Token:
-    """Token"""
     def __init__(self, type_, value, line=0, col=0):
         self.type = type_
         self.value = value
         self.line = line
         self.col = col
-    
+
     def __repr__(self):
         return f"Token({self.type}, {self.value!r})"
 
 
 class Lexer:
-    """词法分析器"""
-    
-    KEYWORDS = {'定义', '写作', '类型', '断言', '存在', '且', '或', '若', '则'}
-    
+    """把源码转换为带位置信息的 Token；未知字符不再静默跳过。"""
+
     def __init__(self, source):
         self.source = source
         self.pos = 0
         self.line = 1
         self.col = 1
-        self.tokens = []
-    
+
     def peek(self, offset=0):
-        idx = self.pos + offset
-        if idx < len(self.source):
-            return self.source[idx]
-        return ''
-    
+        index = self.pos + offset
+        return self.source[index] if index < len(self.source) else ''
+
     def advance(self):
-        ch = self.source[self.pos] if self.pos < len(self.source) else ''
+        ch = self.peek()
+        if not ch:
+            return ''
         self.pos += 1
         if ch == '\n':
             self.line += 1
@@ -71,262 +69,325 @@ class Lexer:
         else:
             self.col += 1
         return ch
-    
+
+    def error(self, message):
+        raise SyntaxError(f"{message} at line {self.line}, col {self.col}")
+
     def tokenize(self):
-        """词法分析"""
         tokens = []
-        
         while self.pos < len(self.source):
             ch = self.peek()
-            
-            # 跳过空白
+            line, col = self.line, self.col
+
             if ch in ' \t\r':
                 self.advance()
                 continue
-            
-            # 注释
+
             if ch == '#':
                 start = self.pos
-                while self.pos < len(self.source) and self.source[self.pos] != '\n':
-                    self.pos += 1
-                tokens.append(Token(TokenType.COMMENT, self.source[start:self.pos], self.line, self.col))
+                while self.peek() and self.peek() != '\n':
+                    self.advance()
+                tokens.append(Token(TokenType.COMMENT, self.source[start:self.pos], line, col))
                 continue
-            
-            # 换行
+
             if ch == '\n':
                 self.advance()
-                tokens.append(Token(TokenType.NEWLINE, '\n', self.line, self.col))
+                tokens.append(Token(TokenType.NEWLINE, '\n', line, col))
                 continue
-            
-            # 符号 {符号} 形式（只有前面是空白/行首时才识别）
+
             if ch == '{':
-                # 检查是否前面是空白或行首
-                is_symbol = False
-                if self.col == 1:  # 行首
-                    is_symbol = True
-                elif self.pos == 0 or self.source[self.pos - 1] in ' \t\n':
-                    # 找 } 的位置
-                    brace_pos = self.source.find('}', self.pos)
-                    if brace_pos != -1:
-                        content = self.source[self.pos:brace_pos]
-                        # 内容必须是单个符号（运算符或标识符）
-                        if content and not any(c in content for c in '\n\r'):
-                            is_symbol = True
-                
-                if is_symbol:
-                    start_col = self.col - 1
-                    self.advance()  # 跳过 {
-                    # 收集符号内容（除了 } 之外的所有字符）
-                    sym = ''
-                    while self.pos < len(self.source) and self.source[self.pos] != '}':
-                        sym += self.source[self.pos]
-                        self.pos += 1
-                    if self.pos < len(self.source):
-                        self.pos += 1  # 跳过 }
-                    tokens.append(Token(TokenType.LBRACE, sym, self.line, start_col))
-                    tokens.append(Token(TokenType.RBRACE, '}', self.line, start_col + len(sym) + 1))
-                    continue
-                else:
-                    # 作为标识符的一部分
-                    pass
-            
-            # 其他符号
-            if ch in '}=:;+-*/[]()':
+                end = self.source.find('}', self.pos + 1)
+                newline = self.source.find('\n', self.pos + 1)
+                if end == -1 or (newline != -1 and newline < end):
+                    self.error("符号形式的 '{' 缺少匹配的 '}'")
                 self.advance()
-                type_map = {
-                    '}': TokenType.RBRACE,
-                    '[': TokenType.LBRACKET,
-                    ']': TokenType.RBRACKET,
-                    '(': TokenType.LPAREN,
-                    ')': TokenType.RPAREN,
-                    '=': TokenType.EQUAL,
-                    '+': TokenType.PLUS,
-                    '-': TokenType.MINUS,
-                    '*': TokenType.STAR,
-                    '/': TokenType.SLASH,
-                    ':': TokenType.COLON,
-                    ';': TokenType.SEMICOLON,
-                }
-                tokens.append(Token(type_map[ch], ch, self.line, self.col - 1))
+                value = ''
+                while self.peek() and self.peek() != '}':
+                    value += self.advance()
+                self.advance()
+                tokens.append(Token(TokenType.LBRACE, value, line, col))
+                tokens.append(Token(TokenType.RBRACE, '}', self.line, self.col - 1))
                 continue
-            
-            # 字符串
+
+            single = {
+                '}': TokenType.RBRACE,
+                '[': TokenType.LBRACKET,
+                ']': TokenType.RBRACKET,
+                '(': TokenType.LPAREN,
+                ')': TokenType.RPAREN,
+                '=': TokenType.EQUAL,
+                '<': TokenType.LT,
+                '>': TokenType.GT,
+                '≤': TokenType.LE,
+                '≥': TokenType.GE,
+                '+': TokenType.PLUS,
+                '-': TokenType.MINUS,
+                '*': TokenType.STAR,
+                '/': TokenType.SLASH,
+                ':': TokenType.COLON,
+                ';': TokenType.SEMICOLON,
+                ',': TokenType.COMMA,
+            }
+            if ch in single:
+                self.advance()
+                tokens.append(Token(single[ch], ch, line, col))
+                continue
+
             if ch == "'":
                 self.advance()
-                start = self.pos
-                while self.pos < len(self.source) and self.source[self.pos] != "'":
-                    self.pos += 1
-                value = self.source[start:self.pos]
-                if self.pos < len(self.source):
-                    self.advance()
-                tokens.append(Token(TokenType.STRING, value, self.line, self.col - 1))
+                value = ''
+                while self.peek() and self.peek() not in {"'", '\n'}:
+                    value += self.advance()
+                if self.peek() != "'":
+                    self.error("字符串缺少结束引号")
+                self.advance()
+                tokens.append(Token(TokenType.STRING, value, line, col))
                 continue
-            
-            # 数字
+
             if ch.isdigit():
-                start = self.pos
-                while self.pos < len(self.source) and (self.source[self.pos].isdigit() or self.source[self.pos] in 'abcdefxABCDEF'):
-                    self.pos += 1
-                value = self.source[start:self.pos]
-                tokens.append(Token(TokenType.NUMBER, value, self.line, self.col - 1))
+                value = ''
+                while self.peek() and (
+                    self.peek().isdigit() or self.peek() in 'abcdefxABCDEF'
+                ):
+                    value += self.advance()
+                tokens.append(Token(TokenType.NUMBER, value, line, col))
                 continue
-            
-            # 标识符/关键字（全部作为IDENT返回）
+
             if ch.isalpha() or '\u4e00' <= ch <= '\u9fff' or ch == '_':
-                start = self.pos
-                while self.pos < len(self.source) and (self.source[self.pos].isalnum() or self.source[self.pos] in '_' or '\u4e00' <= self.source[self.pos] <= '\u9fff'):
-                    self.pos += 1
-                value = self.source[start:self.pos]
-                # 全部作为IDENT返回
-                tokens.append(Token(TokenType.IDENT, value, self.line, self.col - 1))
+                value = ''
+                while self.peek() and (
+                    self.peek().isalnum()
+                    or self.peek() == '_'
+                    or '\u4e00' <= self.peek() <= '\u9fff'
+                ):
+                    value += self.advance()
+                if self.peek() == '{':
+                    end = self.source.find('}', self.pos + 1)
+                    newline = self.source.find('\n', self.pos + 1)
+                    if end == -1 or (newline != -1 and newline < end):
+                        self.error("标识符中的 '{' 缺少匹配的 '}'")
+                    while self.peek() and self.peek() != '}':
+                        value += self.advance()
+                    if self.peek() == '}':
+                        value += self.advance()
+                tokens.append(Token(TokenType.IDENT, value, line, col))
                 continue
-            
-            # 跳过未知字符
-            self.advance()
-        
+
+            self.error(f"无法识别的字符 {ch!r}")
+
         tokens.append(Token(TokenType.EOF, '', self.line, self.col))
         return tokens
 
 
 class Parser:
-    """语法解析器"""
-    
+    """解析当前 MathFSG 声明语法，并保留重复定义等问题供检查器报告。"""
+
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
         self.ast = {
-            'defines': {},      # 定义: {名称: 内容}
-            'types': {},        # 类型: [名称列表]
-            'asserts': {},      # 断言: {序号: 内容}
-            'symbols': {},      # 符号形式: {符号: 定义}
+            'defines': {},
+            'meta_defines': [],
+            'types': {},
+            'type_aliases': {},
+            'asserts': {},
+            'assert_aliases': {},
+            'assertion_refs': [],
+            'symbols': {},
+            'formats': {},
+            'logics': {},
+            'theorems': {},
+            'issues': [],
         }
-    
+
     def peek(self):
-        if self.pos < len(self.tokens):
-            return self.tokens[self.pos]
-        return self.tokens[-1]
-    
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else self.tokens[-1]
+
     def advance(self):
         token = self.peek()
         self.pos += 1
         return token
-    
+
     def expect(self, type_):
         token = self.peek()
         if token.type != type_ and token.value != type_:
-            raise SyntaxError(f"期望 {type_}, 得到 {token}")
+            self.error(f"期望 {type_}, 得到 {token.type}({token.value!r})", token)
         return self.advance()
-    
+
+    @staticmethod
+    def error(message, token=None):
+        if token is None:
+            raise SyntaxError(message)
+        raise SyntaxError(f"{message} at line {token.line}, col {token.col}")
+
     def parse(self):
-        """解析整个程序"""
         while self.peek().type != TokenType.EOF:
-            t = self.peek()
-            
-            # 跳过注释和换行
-            if t.type in (TokenType.COMMENT, TokenType.NEWLINE):
+            token = self.peek()
+            if token.type in {TokenType.COMMENT, TokenType.NEWLINE}:
                 self.advance()
                 continue
-            
-            # 定义
-            if t.value == '定义':
+            if token.value == '定义':
                 self._parse_define()
-            
-            # 类型
-            elif t.type == TokenType.TYPE or t.value == '类型':
+            elif token.value == '类型':
                 self._parse_type()
-            
-            # 断言
-            elif t.value == '断言':
+            elif token.value == '断言':
                 self._parse_assert()
-            
-            # 符号形式 {符号}:定义;
-            elif t.type == TokenType.LBRACE:
+            elif re.fullmatch(r'断言\d+', token.value or ''):
+                self._parse_assert_reference()
+            elif token.value == '定理':
+                self._parse_theorem()
+            elif token.type == TokenType.LBRACE:
                 self._parse_symbol()
-            
+            elif self._is_prefixed(token, '格式'):
+                self._parse_prefixed('formats', '格式')
+            elif self._is_prefixed(token, '逻辑'):
+                self._parse_prefixed('logics', '逻辑')
             else:
-                self.advance()
-        
+                self.error(f"无法识别的语句 {token.value!r}", token)
         return self.ast
-    
+
+    @staticmethod
+    def _is_prefixed(token, prefix):
+        return (
+            token.type == TokenType.IDENT
+            and token.value.startswith(prefix + '{')
+            and token.value.endswith('}')
+        )
+
     def _parse_define(self):
-        """解析 定义 语句"""
-        self.expect('定义')
-        
-        # 定义名称可以是任何非空白token
-        token = self.advance()
-        name = token.value
-        
-        # 检查是否有 写作
+        start = self.expect('定义')
+        if self.peek().type in {TokenType.NEWLINE, TokenType.EOF}:
+            self.error("定义缺少名称", start)
+
+        # 《草稿》使用“定义 写作 '内容'”定义写作本身。
         if self.peek().value == '写作':
             self.advance()
-            # 直接expect字符串
-            value_token = self.expect(TokenType.STRING)
-            self.ast['defines'][name] = value_token.value
-        else:
-            self.ast['defines'][name] = None
-    
+            value = self.expect(TokenType.STRING).value
+            self._record(self.ast['defines'], '写作', value, start, '定义')
+            self.ast['meta_defines'].append('写作')
+            self._finish_statement()
+            return
+
+        name_token = self.advance()
+        if name_token.type != TokenType.IDENT:
+            self.error("定义名称必须是标识符", name_token)
+        value = None
+        if self.peek().value == '写作':
+            self.advance()
+            value = self.expect(TokenType.STRING).value
+            self.ast['meta_defines'].append(name_token.value)
+        self._record(self.ast['defines'], name_token.value, value, start, '定义')
+        self._finish_statement()
+
     def _parse_type(self):
-        """解析 类型 语句"""
-        if self.peek().value == '类型':
+        start = self.expect('类型')
+        names = []
+        while self.peek().type == TokenType.IDENT and self.peek().value != '写作':
+            token = self.advance()
+            names.append(token.value)
+            self.ast['types'][token.value] = token.value
+        if not names:
+            self.error("类型声明至少需要一个名称", start)
+        if self.peek().value == '写作':
+            if len(names) != 1:
+                self.error("带写作定义的类型声明只能有一个名称", start)
             self.advance()
-        
-        while self.peek().type == TokenType.IDENT:
-            type_token = self.advance()
-            type_name = type_token.value
-            if type_name not in self.ast['types']:
-                self.ast['types'][type_name] = type_name
-    
+            self.ast['type_aliases'][names[0]] = self.expect(TokenType.STRING).value
+        self._finish_statement()
+
     def _parse_assert(self):
-        """解析 断言 语句"""
-        self.expect('断言')
-        
-        # 可选序号
-        num = None
-        if self.peek().type == TokenType.IDENT and self.peek().value.startswith('断言'):
-            # 断言1, 断言2...
-            num = self.peek().value
-            self.advance()
-        elif self.peek().type == TokenType.NUMBER:
-            num = '断言' + self.advance().value
+        start = self.expect('断言')
+        if re.fullmatch(r'断言\d+', self.peek().value or ''):
+            name = self.advance().value
         else:
-            num = f'断言{len(self.ast["asserts"]) + 1}'
-        
-        # 断言内容可以是任意token序列直到换行或分号
-        content = []
-        while self.peek().type not in (TokenType.NEWLINE, TokenType.EOF, TokenType.SEMICOLON):
-            content.append(self.advance())
-        
-        if self.peek().type == TokenType.SEMICOLON:
-            self.advance()
-        
-        self.ast['asserts'][num] = content
-    
+            name = self._next_name(self.ast['asserts'], '断言')
+        content = self._collect_content()
+        if not content:
+            self.error("断言内容不能为空", start)
+        self._record(self.ast['asserts'], name, content, start, '断言')
+        alias = self._finish_statement(allow_alias=True)
+        if alias is not None:
+            self.ast['assert_aliases'][name] = alias
+
+    def _parse_assert_reference(self):
+        token = self.advance()
+        self.ast['assertion_refs'].append(token.value)
+        self._finish_statement()
+
+    def _parse_theorem(self):
+        start = self.expect('定理')
+        content = self._collect_content()
+        if not content:
+            self.error("定理内容不能为空", start)
+        name = self._next_name(self.ast['theorems'], '定理')
+        self._record(self.ast['theorems'], name, content, start, '定理')
+        self._finish_statement()
+
     def _parse_symbol(self):
-        """解析 符号形式 {符号}:定义;"""
-        # LBRACE的value就是符号内容
-        lbrace_token = self.expect(TokenType.LBRACE)
-        symbol = lbrace_token.value
-        
-        # 检查是否有 RBRACE
+        start = self.expect(TokenType.LBRACE)
+        symbol = start.value
         if self.peek().type == TokenType.RBRACE:
             self.advance()
-        
         self.expect(TokenType.COLON)
-        
-        # 定义内容
-        definition = []
-        while self.peek().type not in (TokenType.SEMICOLON, TokenType.EOF, TokenType.NEWLINE):
-            definition.append(self.advance())
-        
+        content = self._collect_content()
+        if not content:
+            self.error("符号形式不能为空", start)
+        self._record(self.ast['symbols'], symbol, content, start, '符号')
+        self._finish_statement()
+
+    def _parse_prefixed(self, target, prefix):
+        start = self.advance()
+        name = start.value[len(prefix) + 1:-1]
+        if not name:
+            self.error(f"{prefix}名称不能为空", start)
+        self.expect(TokenType.COLON)
+        content = self._collect_content()
+        if not content:
+            self.error(f"{prefix}内容不能为空", start)
+        self._record(self.ast[target], name, content, start, prefix)
+        self._finish_statement()
+
+    def _collect_content(self):
+        content = []
+        stop = {TokenType.NEWLINE, TokenType.EOF, TokenType.SEMICOLON, TokenType.COMMENT}
+        while self.peek().type not in stop:
+            content.append(self.advance())
+        return content
+
+    def _finish_statement(self, allow_alias=False):
+        alias = None
         if self.peek().type == TokenType.SEMICOLON:
             self.advance()
-        
-        self.ast['symbols'][symbol] = definition
+            if allow_alias and self.peek().value == '写作':
+                self.advance()
+                alias = self.expect(TokenType.STRING).value
+        if self.peek().type == TokenType.COMMENT:
+            self.advance()
+        if self.peek().type == TokenType.NEWLINE:
+            self.advance()
+        elif self.peek().type != TokenType.EOF:
+            self.error(f"语句结束后出现多余内容 {self.peek().value!r}", self.peek())
+        return alias
+
+    def _record(self, table, name, value, token, kind):
+        if name in table:
+            self.ast['issues'].append({
+                'type': '重复定义',
+                'kind': kind,
+                'name': name,
+                'line': token.line,
+                'message': f"{kind} {name!r} 被重复定义",
+            })
+        table[name] = value
+
+    @staticmethod
+    def _next_name(table, prefix):
+        index = len(table) + 1
+        while f'{prefix}{index}' in table:
+            index += 1
+        return f'{prefix}{index}'
 
 
 def parse(source):
-    """解析MathFSG源码"""
-    lexer = Lexer(source)
-    tokens = lexer.tokenize()
-    parser = Parser(tokens)
-    return parser.parse()
+    """解析 MathFSG 源码并返回完整 AST。"""
+    return Parser(Lexer(source).tokenize()).parse()
