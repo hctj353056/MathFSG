@@ -15,17 +15,20 @@ MathFSG/
 ├── LICENSE
 ├── .editorconfig
 ├── .gitignore
-├── 理论工作/
-│   └── 通用数学元根基.md
-└── 形式化工作/
-    ├── asm/
-    ├── lang/
-    ├── tests/
-    ├── demo.py
-    ├── 草稿
-    ├── README.md
-    ├── README_en.md
-    └── LICENSE
+└── .github/
+    └── workflows/
+        └── tests.yml
+    ├── 理论工作/
+    │   └── 通用数学元根基.md
+    └── 形式化工作/
+        ├── asm/
+        ├── lang/
+        ├── tests/
+        ├── demo.py
+        ├── 草稿
+        ├── README.md
+        ├── README_en.md
+        └── LICENSE
 ```
 
 根目录的 `.editorconfig`、`.gitignore` 和 `LICENSE` 提供全局配置与许可证识别；“形式化工作”中的对应文件是目录迁移时保留的原有文件。
@@ -55,20 +58,25 @@ MathFSG/
 
 需要 Python 3.10 或更高版本，测试只使用标准库。
 
+本地运行：
+
 ```bash
 cd 形式化工作
 python3 -m unittest discover -s tests -v
 python3 demo.py
 ```
 
-回归测试位于 `形式化工作/tests/`。当前尚未配置 GitHub Actions；合并或发布前应在本地运行上述命令，后续可在 Python 3.10 和 3.12 上增加同样的 CI 验证。
+GitHub Actions 工作流位于 `.github/workflows/tests.yml`，会在推送（push）、拉取请求（pull request）以及手动触发（workflow_dispatch）时运行。当前 CI 使用 Python 3.10 和 3.12，依次执行 Python 源码编译检查、回归测试和现有演示程序。最近一次工作流运行中，这两个 Python 版本的任务均已通过。
+
+CI 通过只说明上述自动化检查在对应环境中通过，不等同于证明数学理论的完备性，也不代表尚未实现的能力已经实现。
 
 ## 建议阅读顺序
 
 1. 阅读[《通用数学元根基》](理论工作/通用数学元根基.md)，了解理论组织方式与默认逻辑。
 2. 阅读[《形式化工作项目说明》](形式化工作/README.md)，了解真实 API、当前能力和拒绝范围。
 3. 查看 `形式化工作/tests/`，以可执行反例核对实现边界。
-4. AI 协作或自主操作前，阅读[《AGENTS.md》](AGENTS.md)。
+4. 查看 `.github/workflows/tests.yml`，了解持续集成的验证范围。
+5. AI 协作或自主操作前，阅读[《AGENTS.md》](AGENTS.md)。
 
 ## 许可证
 
