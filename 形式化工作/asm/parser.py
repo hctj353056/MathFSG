@@ -116,13 +116,15 @@ class Parser:
                 continue
             
             else:
-                self.advance()
+                raise SyntaxError(f"无法识别的汇编内容 {token.value!r} at line {token.line}")
         
-        # 解析标签引用
+        # 标签地址依赖精确指令长度和重定位；未实现前不得把标签地址当成相对偏移。
         for instr in instructions:
-            for i, op in enumerate(instr.operands):
-                if op.type == 'label' and op.value in self.labels:
-                    instr.operands[i] = Operand('imm', self.labels[op.value], op.size)
+            for op in instr.operands:
+                if op.type == 'label':
+                    raise SyntaxError(
+                        f"标签 {op.value!r} 的自动重定位尚未实现；请使用显式相对偏移"
+                    )
         
         return instructions
     
@@ -137,8 +139,10 @@ class Parser:
                 continue
             
             op = self._parse_operand()
-            if op:
-                operands.append(op)
+            if op is None:
+                token = self.peek()
+                raise SyntaxError(f"无法解析操作数 {token.value!r} at line {token.line}")
+            operands.append(op)
         
         return Instruction(mnemonic, operands, self.peek().line)
     
@@ -225,11 +229,18 @@ class Parser:
     
     @staticmethod
     def _register_size(reg: str) -> int:
-        """获取寄存器大小"""
-        if reg.endswith(('q', 'd', 'w', 'b')):
-            suffix = reg[-1]
-            return {'q': 8, 'd': 4, 'w': 2, 'b': 1}.get(suffix, 8)
-        return 8
+        """按完整寄存器名判断位宽，避免把 eax/ax/al 误判为 64 位。"""
+        groups = {
+            8: 'rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15',
+            4: 'eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d',
+            2: 'ax cx dx bx sp bp si di r8w r9w r10w r11w r12w r13w r14w r15w',
+            1: 'al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b ah ch dh bh',
+        }
+        name = reg.lower()
+        for size, names in groups.items():
+            if name in names.split():
+                return size
+        raise SyntaxError(f"未知寄存器: {reg}")
 
 
     @staticmethod
